@@ -24,26 +24,20 @@ int main(int argc, char **argv) {
         PlayerOptions o;
         menu.open();
         menu.rebuild(o, false);
-        check(menu.bounds().size() == 8, "Touch row visible on desktop");
-        FrontendInput i;
-        i.vertical = -1;
-        menu.input(i);
-        i = {};
-        i.confirm = true;
-        check(menu.input(i) == 6, "Hidden row changes Exit");
+        check(menu.actions() == std::vector<int>({0, PauseMenu::Graphics, PauseMenu::Controls, 6}),
+              "Incorrect pause root");
+        menu.navigate(PauseMenu::Controls);
+        menu.rebuild(o, false);
+        check(menu.actions() == std::vector<int>({8, PauseMenu::Back}), "Touch row on desktop");
         menu.rebuild(o, true);
-        check(menu.bounds().size() == 9, "Missing touch row");
-        check(menu.actions() == std::vector<int>({0, 1, 2, 3, 4, 7, 5, 8, 6}),
-              "View is not directly beneath Orientation");
+        check(menu.actions() == std::vector<int>({5, 8, PauseMenu::Back}), "Missing touch row");
+        menu.navigate(PauseMenu::Back);
+        menu.rebuild(o, true);
+        check(menu.selected() == 2, "Controls selection lost on return");
+        menu.navigate(PauseMenu::Graphics);
         menu.rebuild(o, true, false);
-        check(menu.actions() == std::vector<int>({0, 1, 2, 4, 7, 5, 8, 6}) &&
-                  menu.bounds().size() == 8,
-              "Android Display row was not removed and compacted");
-        check(menu.actions()[size_t(menu.selected())] == 6,
-              "Hiding Display changes selected action");
-        menu.rebuild(o, false, false);
-        check(menu.actions() == std::vector<int>({0, 1, 2, 4, 7, 8, 6}),
-              "Hidden capability rows leave menu gaps");
+        check(menu.actions() == std::vector<int>({1, 2, 4, 7, PauseMenu::Back}),
+              "Mobile graphics menu includes Display");
         for (auto screen : {std::array<int, 2>{720, 1280}, std::array<int, 2>{1280, 720}})
             for (int rotation = 0; rotation < 3; ++rotation) {
                 OriginStick stick;
@@ -79,7 +73,7 @@ int main(int argc, char **argv) {
             check(gameplayMouseCapture(mask & 1, mask & 2, mask & 4, mask & 8, mask & 16) ==
                       (mask == 23),
                   "Mouse capture escaped gameplay policy");
-        menu.open();
+        menu.navigate(PauseMenu::Controls);
         menu.rebuild(o, false);
         auto row =
             std::find(menu.actions().begin(), menu.actions().end(), 8) - menu.actions().begin();

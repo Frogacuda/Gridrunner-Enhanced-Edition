@@ -8,6 +8,12 @@ int editionScript = -1;
 int viewScript = -1;
 int pointerScript = -1;
 auto selectPauseAction = [&](int action) {
+    s.pauseMenu.open();
+    if (action == 5 || action == 8)
+        s.pauseMenu.navigate(PauseMenu::Controls);
+    else if (action != 6)
+        s.pauseMenu.navigate(PauseMenu::Graphics);
+    s.pauseMenu.rebuild(s.settings, s.hasTouch, DisplaySelectionAvailable);
     FrontendInput input;
     input.vertical = 1;
     for (size_t n = 0; n < s.pauseMenu.actions().size() &&
@@ -49,7 +55,7 @@ if (opt.replayWatchTest) {
         i.confirm = true;
         s.frontend->step(i);
     };
-    chooseWatch(0); chooseWatch(4); chooseWatch(0); chooseWatch(4); chooseWatch(0);
+    chooseWatch(0); chooseWatch(3); chooseWatch(0); chooseWatch(4); chooseWatch(0);
     if (!s.frontend->watchingReplay()) throw std::runtime_error("Watch setup failed");
     watchReference = std::make_unique<Game>(s.assets);
     watchDecoder.load(*watchReference, path);

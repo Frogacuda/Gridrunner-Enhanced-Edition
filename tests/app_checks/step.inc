@@ -220,7 +220,7 @@ if (opt.viewTest && viewScript != rendered) {
         key = SDLK_RETURN;
         break;
     case 21:
-        key = SDLK_DOWN;
+        selectPauseAction(1);
         break;
     }
     if (key) {
@@ -271,12 +271,15 @@ if (opt.viewTest && viewScript != rendered) {
 }
 if (opt.editionTest && editionScript != rendered) {
     editionScript = rendered;
-    SDL_Keycode key = rendered == 0    ? SDLK_RETURN
-                      : rendered == 5  ? SDLK_DOWN
-                      : rendered == 10 ? SDLK_RIGHT
-                      : rendered == 30 ? SDLK_LEFT
-                      : rendered == 50 ? SDLK_RETURN
-                                       : 0;
+    SDL_Keycode key = 0;
+    if (rendered == 0 || rendered == 50)
+        key = SDLK_RETURN;
+    else if (rendered == 5 || rendered == 10)
+        key = SDLK_UP;
+    else if (rendered == 15)
+        key = SDLK_RIGHT;
+    else if (rendered == 30)
+        key = SDLK_LEFT;
     if (key) {
         SDL_Event e{};
         e.type = SDL_EVENT_KEY_DOWN;
@@ -330,6 +333,9 @@ if (opt.pauseTest && lastScript != rendered) {
         key = SDLK_P;
         break;
     case 8:
+        s.settings.control = 1;
+        selectPauseAction(1);
+        break;
     case 11:
     case 25:
     case 26:
@@ -350,7 +356,9 @@ if (opt.pauseTest && lastScript != rendered) {
     case 20:
     case 21:
     case 22:
-        key = SDLK_RIGHT;
+        // The number of stops between 30 and Max depends on the display.
+        if (s.settings.cap != FrameCaps::Max)
+            key = SDLK_RIGHT;
         break;
     case 40:
     case 50:
@@ -406,7 +414,7 @@ if (opt.pauseTest && lastScript != rendered) {
         e.type = (rendered == 65 || rendered == 68) ? SDL_EVENT_FINGER_DOWN : SDL_EVENT_FINGER_UP;
         e.tfinger.fingerID = 42;
         e.tfinger.x = rendered < 68 ? .90f : .5f;
-        e.tfinger.y = rendered < 68 ? .02f : .24f;
+        e.tfinger.y = rendered < 68 ? .075f : .24f;
         SDL_PushEvent(&e);
     }
     if (rendered == 2 || rendered == 3) {
@@ -485,7 +493,7 @@ if (opt.pauseTest && lastScript != rendered) {
     }
     if (rendered == 38 && s.settings.control != 1)
         throw std::runtime_error("Pause test: Touch control 1 not restored");
-    if (rendered == 23 && s.settings.cap != 200)
+    if (rendered == 23 && s.settings.cap != FrameCaps::Max)
         throw std::runtime_error("Pause test: cap cycle failed");
     if (rendered == 61 && s.paused)
         throw std::runtime_error("Pause test: Escape failed to unpause");
@@ -673,7 +681,9 @@ if (opt.replayWatchTest && watchScript != rendered) {
     watchScript = rendered;
     focused = true;
     SDL_Keycode key = 0;
-    if (rendered == 5 || rendered == 18) key = SDLK_ESCAPE;
+    if (rendered == 5 || rendered == 17 || rendered == 18) key = SDLK_ESCAPE;
+    if (rendered == 18 && (!s.paused || s.pauseMenu.inSubmenu()))
+        throw std::runtime_error("Back from Graphics did not return to pause");
     if (rendered == 8 || rendered == 11) { selectPauseAction(1); key = SDLK_RETURN; }
     if (rendered == 13) { selectPauseAction(7); key = SDLK_RETURN; }
     if (rendered == 15) { selectPauseAction(4); key = SDLK_RETURN; }

@@ -319,7 +319,10 @@ TileMap::TileMap(int width, int height, int tileWidth, int tileHeight, int sheet
     if (width < 1 || height < 1 || tileWidth < 1 || tileHeight < 1)
         throw std::invalid_argument("Invalid tile map dimensions");
 }
-void TileMap::clear(uint32_t cell) { std::fill(cells_.begin(), cells_.end(), cell); }
+void TileMap::clear(uint32_t cell) {
+    std::fill(cells_.begin(), cells_.end(), cell);
+    std::fill(rowOffsets_.begin(), rowOffsets_.end(), 0);
+}
 void TileMap::put(int x, int y, uint32_t cell) {
     if (x < 0 || y < 0 || x >= columns_ || y >= rows_)
         return;
@@ -346,6 +349,13 @@ Rect TileMap::centeredText(const char *string, int row, uint32_t attributes) {
     const int start = (columns_ >> 1) - (int(text.size()) >> 1);
     for (size_t i = 0; i < text.size(); ++i)
         put(start + int(i), row, uint32_t(int32_t(static_cast<signed char>(text[i]))) | attributes);
+    if (centersMenuRows() && row >= 0 && row < rows_) {
+        const int width = int(text.size()) * tileWidth_;
+        // The extra column is the scrolling guard tile.
+        const int left = ((columns_ - 1) * tileWidth_ - width) / 2;
+        rowOffsets_[size_t(row)] = left - start * tileWidth_;
+        return {left, row * tileHeight_, width, tileHeight_};
+    }
     return {start * tileWidth_, row * tileHeight_, (int(text.size()) + 1) * tileWidth_,
             tileHeight_};
 }
@@ -380,12 +390,13 @@ void TileMap::draw(Canvas &canvas, const std::vector<uint32_t> &palette) const {
             const unsigned glyph = cell & 255;
             if (glyph == 32)
                 continue;
-            canvas.image(sheet_,
-                         {int(glyph % 32) * tileWidth_, int(glyph / 32) * tileHeight_, tileWidth_,
-                          tileHeight_},
-                         float(x * tileWidth_ - scrollX_), float(y * tileHeight_ - scrollY_),
-                         float(tileWidth_), float(tileHeight_),
-                         {(cell & 0xff00) != 0, color((cell >> 16) & 255), color(cell >> 24)});
+            const int offset = centersMenuRows() ? rowOffsets_[size_t(y)] : 0;
+            const float left = float(x * tileWidth_ - scrollX_ + offset);
+            const float top = float(y * tileHeight_ - scrollY_);
+            const Rect source{int(glyph % 32) * tileWidth_, int(glyph / 32) * tileHeight_,
+                              tileWidth_, tileHeight_};
+            const Paint paint{(cell & 0xff00) != 0, color((cell >> 16) & 255), color(cell >> 24)};
+            canvas.image(sheet_, source, left, top, float(tileWidth_), float(tileHeight_), paint);
         }
 }
 } // namespace grpp

@@ -11,6 +11,33 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 
 public final class GridrunnerActivity extends SDLActivity {
+    // SDL's cached display mode may predate a refresh-only switch.
+    private volatile float requestedHz = -1f;
+    @SuppressWarnings("deprecation")
+    public float gameRefresh(boolean fastest) {
+        android.view.Display display = getWindowManager().getDefaultDisplay();
+        android.view.Display.Mode active = display.getMode();
+        float highest = 0f;
+        if (fastest) {
+            for (android.view.Display.Mode mode : display.getSupportedModes()) {
+                if (mode.getPhysicalWidth() == active.getPhysicalWidth() &&
+                    mode.getPhysicalHeight() == active.getPhysicalHeight())
+                    highest = Math.max(highest, mode.getRefreshRate());
+            }
+        }
+        if (highest != requestedHz) {
+            final float request = highest;
+            requestedHz = request;
+            runOnUiThread(() -> {
+                if (isDestroyed() || request != requestedHz) return;
+                android.view.WindowManager.LayoutParams params = getWindow().getAttributes();
+                params.preferredRefreshRate = request;
+                getWindow().setAttributes(params);
+            });
+        }
+        return display.getRefreshRate();
+    }
+
     private static final int GAME_ORIENTATION = 0x8052;
     private volatile int gameOrientation = 3; // Auto respects the system rotation lock.
 

@@ -22,17 +22,50 @@ inline bool controllerBackAllowed(FrontendView view) {
     case FrontendView::About:
     case FrontendView::Players:
     case FrontendView::Slot:
-    case FrontendView::Reader:
     case FrontendView::Farewell:
         return false;
     default:
         return true;
     }
 }
+// Max keeps the existing saved value. Only the menu rounds rates like 59.94.
+class FrameCaps {
+    static constexpr std::array<int, 3> fixed{30, 60, 120};
+    int count_ = 0;
+
+    int index(int cap) const {
+        for (int i = 0; i < count_; ++i)
+            if (fixed[i] == cap)
+                return i;
+        return count_;
+    }
+
+  public:
+    static constexpr int Max = 200;
+
+    explicit FrameCaps(double displayHz = 60) {
+        const double hz = std::round(displayHz);
+        for (int cap : fixed)
+            if (cap <= hz)
+                ++count_;
+    }
+
+    int next(int cap, int direction) const {
+        const int size = count_ + 1;
+        const int i = (index(cap) + direction + size) % size;
+        return i == count_ ? Max : fixed[i];
+    }
+
+    std::string label(int cap) const {
+        // Keep a higher saved cap for when the window returns to a faster display.
+        return index(cap) == count_ ? "Frame cap: Max" : "Frame cap: " + std::to_string(cap);
+    }
+};
+
 struct PlayerOptions {
-    int cap = 200;
+    int cap = FrameCaps::Max;
     DisplayMode display = platformDisplay(DisplayMode::Windowed);
-    int control = 1;
+    int control = 2;
     int sensitivity = 10; // Tenths; absolute touch ignores this gain.
     bool touchEnabled() const { return control != 4; }
     int touchControlCount(bool secondaryInput) const {
@@ -56,7 +89,8 @@ struct PlayerOptions {
         std::ifstream in(path);
         int version, c, d, m;
         if (in >> version >> c >> d >> m && (version >= 1 && version <= 6) &&
-            (c == 30 || c == 60 || c == 120 || c == 200) && d >= 0 && d < 3 && m >= 1 && m <= 4) {
+            (c == 30 || c == 60 || c == 120 || c == FrameCaps::Max) && d >= 0 && d < 3 &&
+            m >= 1 && m <= 4) {
             int graphics = 0;
             if (version >= 2 && (!(in >> graphics) || graphics < 0 || graphics > 1))
                 return;
@@ -186,14 +220,29 @@ class PauseMenu {
     bool held_ = false;
     int direction_ = 1, pressedDirection_ = 0;
     std::array<std::array<int, 4>, 2> carets_{};
+    int section_ = 0;
     std::vector<int> actions_;
 
   public:
     PauseMenu() {
+        map_.centerMenuRows();
         for (int i = 0; i < 80; ++i)
             animate();
     }
-    static constexpr int Count = 9;
+    enum Action {
+        Resume, GraphicsMode, FrameCap, Display, Orientation, Touch, Exit, View, Sensitivity,
+        Graphics, Controls, Back
+    };
+    bool inSubmenu() const { return section_ != 0; }
+    void navigate(int action) {
+        const int parent = section_;
+        open();
+        if (action == Back)
+            selected_ = parent == Graphics ? 1 : 2;
+        else
+            section_ = action;
+    }
+    FrameCaps frameCaps;
     std::string message;
     int direction() const { return direction_; }
     const auto &carets() const { return carets_; }
@@ -201,6 +250,8 @@ class PauseMenu {
     const auto &bounds() const { return bounds_; }
     const auto &actions() const { return actions_; }
     void open() {
+        section_ = 0;
+        actions_.clear();
         selected_ = 0;
         pressed_ = -1;
         held_ = false;
@@ -212,63 +263,60 @@ class PauseMenu {
     }
     void rebuild(const PlayerOptions &o, bool touchAvailable = true,
                  bool displayAvailable = DisplaySelectionAvailable) {
-        const int selectedAction = actions_.empty() ? 0 : actions_[size_t(selected_)];
+        const int selectedAction = actions_.empty() ? -1 : actions_[size_t(selected_)];
         map_.clear();
-        MenuSpec spec{
-            "PAUSED",
-            3,
-            78,
-            6,
-            66,
-            2,
-            4,
-            {{"Unpause", {}}, {"", {}}, {"", {}}, {"", {}}, {"", {}}, {"", {}}, {"", {}}, {"", {}}}};
+        MenuSpec spec{"PAUSED", 3, 78, 6, 66, 2, 4, {}};
         const char *rotations[] = {"Upright", "Right", "Left", "Auto"};
         const char *modes[] = {"Windowed", "Borderless", "Fullscreen"};
-        std::vector<std::string> labels = {
-            "Unpause",
-            o.original ? "Graphics: Original" : "Graphics: Enhanced",
-            "Frame cap: " + std::to_string(o.cap),
-            std::string("Display: ") + modes[int(o.display)],
-            std::string("Orientation: ") + rotations[o.orientation],
-            o.expanded ? "View: Draw to Edge" : "View: Letterbox",
-            std::string("Touch control: ") + (o.control == 4 ? "Off" : std::to_string(o.control)),
-            "Control Sensitivity: < " + std::to_string(o.sensitivity / 10) + "." +
-                std::to_string(o.sensitivity % 10) + "x >",
-            "Exit"};
-        actions_ = {0, 1, 2, 3, 4, 7, 5, 8, 6};
-        spec.items.resize(actions_.size());
-        auto hide = [&](int action) {
-            const auto found = std::find(actions_.begin(), actions_.end(), action);
-            if (found == actions_.end())
-                return;
-            const auto index = found - actions_.begin();
-            labels.erase(labels.begin() + index);
-            spec.items.erase(spec.items.begin() + index);
-            actions_.erase(found);
+        std::vector<std::string> labels;
+        actions_.clear();
+        auto add = [&](int action, const std::string &label) {
+            actions_.push_back(action);
+            labels.push_back(label);
         };
-        if (!touchAvailable)
-            hide(5);
-        if (!displayAvailable)
-            hide(3);
-        selected_ =
-            int(std::find(actions_.begin(), actions_.end(), selectedAction) - actions_.begin());
+        if (section_ == Graphics) {
+            spec.title = "GRAPHICS";
+            add(GraphicsMode, o.original ? "Graphics: Original" : "Graphics: Enhanced");
+            add(FrameCap, frameCaps.label(o.cap));
+            if (displayAvailable)
+                add(Display, std::string("Display: ") + modes[int(o.display)]);
+            add(Orientation, std::string("Orientation: ") + rotations[o.orientation]);
+            add(View, o.expanded ? "View: Draw to Edge" : "View: Letterbox");
+            add(Back, "Back");
+        } else if (section_ == Controls) {
+            spec.title = "CONTROLS";
+            const char *touch[] = {"Touch 1: Direct", "Touch 2: Relative",
+                                   "Touch 3: Virtual Stick", "Touch Off"};
+            if (touchAvailable)
+                add(Touch, touch[o.control - 1]);
+            add(Sensitivity, "Control Sensitivity: < " + std::to_string(o.sensitivity / 10) + "." +
+                       std::to_string(o.sensitivity % 10) + "x >");
+            add(Back, "Back");
+        } else {
+            add(Resume, "Unpause");
+            add(Graphics, "Graphics");
+            add(Controls, "Controls");
+            add(Exit, "Exit");
+        }
+        spec.items.resize(actions_.size());
+        if (selectedAction >= 0)
+            selected_ = int(std::find(actions_.begin(), actions_.end(), selectedAction) -
+                            actions_.begin());
         if (selected_ >= int(actions_.size()))
             selected_ = 0;
-        if (actions_.size() > 8)
-            spec.itemStep = 3;
         bounds_ = layoutMenu(map_, spec, 6, labels);
-        const auto row = size_t(std::find(actions_.begin(), actions_.end(), 8) - actions_.begin());
+        if (!message.empty())
+            map_.centeredText(message.c_str(), 37, (68u << 16) | 0xff00u);
+        if (section_ != Controls)
+            return;
+        const auto row = size_t(std::find(actions_.begin(), actions_.end(), Sensitivity) - actions_.begin());
         const int start = (240 - int(labels[row].size()) * 8) / 2, y = bounds_[row][1];
         const int left = start + int(labels[row].find('<')) * 8,
                   right = start + int(labels[row].find('>')) * 8;
         carets_ = {std::array<int, 4>{left - 4, y, left + 12, bounds_[row][3]},
                    std::array<int, 4>{right - 4, y, right + 12, bounds_[row][3]}};
-
-        if (!message.empty())
-            map_.centeredText(message.c_str(), 37, (68u << 16) | 0xff00u);
     }
-    // Returns the activated row; horizontal changes use the supplied direction.
+    // Returns the activated action; horizontal changes use the supplied direction.
     int input(const FrontendInput &i) {
         if (i.vertical)
             selected_ = (selected_ + (i.vertical > 0 ? 1 : int(actions_.size()) - 1)) %
@@ -293,7 +341,7 @@ class PauseMenu {
         }
         int action = -1;
         if (i.pointerReleased && !down && pressed_ >= 0 && hover == pressed_) {
-            if (actions_[size_t(hover)] != 8)
+            if (actions_[size_t(hover)] != Sensitivity)
                 action = hover;
             else if (pressedDirection_ && caret() == pressedDirection_) {
                 action = hover;
@@ -303,10 +351,10 @@ class PauseMenu {
         if (!down)
             pressed_ = -1;
         held_ = down;
-        if (i.confirm || i.horizontal)
+        if (i.confirm || (i.horizontal && inSubmenu() && actions_[size_t(selected_)] != Back))
             action = selected_;
         if (i.back)
-            action = 0;
+            return inSubmenu() ? Back : Resume;
         return action < 0 ? action : actions_[size_t(action)];
     }
     void draw(Canvas &c) const {

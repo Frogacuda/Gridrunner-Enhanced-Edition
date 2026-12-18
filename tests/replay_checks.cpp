@@ -161,7 +161,7 @@ int main(int argc, char **argv) {
         // Reach playback exclusively through the shipped profile menus.
         choose(*f, 0); // High scores -> splash.
         choose(*f, 0); // Main.
-        choose(*f, 4); // Save Slots/Replays.
+        choose(*f, 3); // Save Slots/Replays.
         choose(*f, 0); // Profile zero.
         check(f->view() == FrontendView::Slot && f->menuBounds().size() == 6,
               "Watch option missing above Exit");

@@ -39,6 +39,8 @@ class PresentationClock {
         }
         return true;
     }
+    uint64_t deadline() const { return next_; }
+    void shift(int64_t delta) { next_ = uint64_t(int64_t(next_) + delta); }
     bool due(uint64_t now) const { return now >= next_; }
     uint32_t numerator() const { return numerator_; }
     uint32_t denominator() const { return denominator_; }

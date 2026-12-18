@@ -1,4 +1,4 @@
-# Gridrunner++ Enhanced Edition 1.2.0
+# Gridrunner++ Enhanced Edition 1.3.0
 
 Gridrunner++ Enhanced Edition is a native C++ rebuild of Gridrunner++, based on
 decompilation of the 2002 Windows PC release. It aims to modernize the original
@@ -15,11 +15,22 @@ Features:
   and particles inspired by arcade vector displays.
 - Support for controllers and touchscreens alongside original mouse support.
 - Includes the variant Arse on Fire Special Edition and its included Endurance
-  mode, now accessible across both versions. 
+  mode, now accessible across both versions.
 - Local replay saving. Replay recording is passive and always on, with saving
   managed on quit or game over.
 - Hi-res UX and presentation assets in enhanced mode.
 
+
+## Changes in 1.3.0
+
+- Android uses display timing feedback for smoother frame pacing on supported
+  devices and reduces rendering work for grids, particles and sprites.
+- The frame cap menu shows rates supported by the active display and a Max option.
+- New Game and Restart Best are together. The edition selector sits above Exit.
+- Pause groups settings under Graphics and Controls. The touch target for Pause
+  is larger and inset from the corner. Relative is the default for new settings.
+- Menu labels are centered. Information includes an Enhanced Edition article,
+  and single-page articles show only Exit.
 
 ## Install and play
 
@@ -28,7 +39,7 @@ and `SDL3.dll` beside it. On Android, install the APK; Android 7 or later and
 OpenGL ES 3 graphics are required. The APK includes ARM64 and ARMv7 libraries.
 No network or shared-storage permission is needed.
 
-Select Play, adjust the starting level with Left/Right, then press Down to select
+Select New Game, adjust the starting level with Left/Right, then press Down to select
 Start. Starting levels follow the active profile's progress. Standard and Arse on
 Fire have separate campaigns and records; Endurance can be selected at level one.
 
@@ -66,15 +77,24 @@ The ship fires automatically. Secondary-fire commands apply to Arse on Fire.
 - Controller: left stick/D-pad move or navigate; A confirms/uses the bomb;
   B supplies secondary fire in Arse on Fire; X selects an unlocked alternate craft.
 - Esc or Android Back opens pause during a run; Start or P also
-  pauses. Back in pause resumes. Choose Exit in pause to end the run. Back in
-  other menus navigates back or exits. F11 switches desktop window/fullscreen.
+  pauses. Back from Graphics or Controls returns to the pause menu. Back from
+  there resumes play. Choose Exit to end the run. F11 switches desktop window/fullscreen.
+- In Information articles, left and right change pages. Use up and down to
+  highlight Prev Page, Next Page or Exit and press A, or tap a choice directly.
+  B returns to the article list.
 
-Touch Control 1 maps the touch position directly to a target. Control 2 uses
-relative dragging, discarding excess movement at a playfield edge. Control 3 is a
-fixed-origin virtual stick: one quarter of the shorter screen dimension is full
-travel. Sensitivity ranges from 0.5x to 3.0x in 0.1 steps and affects relative
-touch, virtual stick, mouse and analog controller input. Absolute touch ignores it.
-Touch control appears only with direct touch hardware. A fourth option, Off, disables touch. Once selected, Off stays disabled until changed, including when another input disconnects. The on-screen Pause button is hidden when touch is unavailable or disabled. B is unused in standard gameplay and in menus with an Exit choice.
+In Pause → Controls, Touch 1 (Direct) targets the point you touch. Touch 2
+(Relative) uses dragging and discards excess movement at a playfield edge.
+Touch 3 (Virtual Stick) uses the initial touch as its center. Moving one quarter
+of the shorter screen dimension gives full travel. Sensitivity ranges from 0.5x
+to 3.0x in 0.1 steps and affects Relative, Virtual Stick, mouse and analog
+controller input. Direct ignores it.
+
+Touch settings appear only on devices with touch hardware. With another input
+available, Touch Off disables touch until you turn it back on, even if the
+other input disconnects. The Pause button is hidden when touch is unavailable
+or disabled. B is unused in standard gameplay and in menus with an Exit choice,
+except when reading articles.
 
 In Standard, a second touch uses the bomb. In Arse on Fire, hold a second finger
 for secondary fire; use a third finger or double-tap with the second for the bomb.
@@ -82,8 +102,11 @@ for secondary fire; use a third finger or double-tap with the second for the bom
 ## Display and defaults
 
 Fresh settings use Enhanced graphics, 200 Hz motion updates, Draw to Edge,
-Control 1 and 1.0x sensitivity. Presentation follows the display refresh rate up
-to the selected cap; changing that cap does not change gameplay speed.
+Relative touch and 1.0x sensitivity. Frame cap defaults to Max. Pause → Graphics offers
+30, 60 and 120 only up to the active display's refresh rate. For example, a
+60 Hz display offers 30, 60 and Max. On Android, Max requests the fastest
+refresh rate at the current resolution and follows the active display rate,
+including fractional rates. Changing the cap leaves gameplay speed unchanged.
 
 Letterbox preserves the original viewport. Draw to Edge fills extra horizontal
 or vertical space without enlarging the gameplay world or changing its panning.

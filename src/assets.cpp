@@ -98,7 +98,31 @@ void Assets::load(const std::filesystem::path &root) {
                                      std::string(spec.filename));
     }
     atlasX_ = atlasY_ = atlasBottom_ = 0;
+#ifdef GRPP_ANDROID_RENDERER
+    generatedRows_ = 0;
+    loadedAof_ = arse_;
+    ++sheetRevision_;
+#endif
 }
+#ifdef GRPP_ANDROID_RENDERER
+void Assets::prepareStage(bool aof) {
+    arse_ = aof;
+    if (!sheetRevision_ || loadedAof_ != aof) {
+        load(root_);
+        return;
+    }
+    // All static pages are immutable within one edition. Only the generated
+    // sheet and descriptors can change, including the campaign interlude.
+    sprites_.assign(original::sprites.begin(), original::sprites.end());
+    const auto &spec = original::sheets[5];
+    auto &page = pages_[5];
+    page.width = spec.width;
+    page.height = spec.height;
+    page.pixels.assign(size_t(spec.width) * spec.height, 0);
+    generatedRows_ = 0;
+    atlasX_ = atlasY_ = atlasBottom_ = 0;
+}
+#endif
 void Assets::loadCampaignImage() {
     pages_[5] = loadTga(root_ / "es.tga");
     if (pages_[5].width != 256 || pages_[5].height != 256)
@@ -128,6 +152,11 @@ void Assets::appendGenerated(Image image, size_t descriptor) {
         throw std::runtime_error("Generated sprite atlas is full");
     if (descriptor >= sprites_.size())
         throw std::runtime_error("Generated sprite descriptor out of bounds");
+#ifdef GRPP_ANDROID_RENDERER
+    // The source updates atlasBottom_ before wrapping. Track actual writes
+    // separately so a final sprite on a fresh row also reaches the GPU.
+    generatedRows_ = std::max(generatedRows_, atlasY_ + image.height);
+#endif
     sprites_[descriptor] = {5, atlasX_, atlasY_, image.width, image.height};
     for (int y = 0; y < image.height; ++y)
         std::copy_n(image.pixels.begin() + size_t(y) * image.width, image.width,

@@ -199,7 +199,10 @@ class TileMap {
     void put(int x, int y, uint32_t cell);
     uint32_t get(int x, int y) const;
     void text(const char *string, int x, int y, int colorIndex = 1);
-    // 0040a583 uses allocated columns; hit rectangle includes an extra tile.
+    // Menus can offset individual rows by a fraction of a tile. Other maps
+    // retain the original grid placement and extra hit rectangle tile.
+    void centerMenuRows(bool enabled = true) { rowOffsets_.assign(enabled ? rows_ : 0, 0); }
+    bool centersMenuRows() const { return !rowOffsets_.empty(); }
     Rect centeredText(const char *string, int row, uint32_t attributes);
     void scroll(int dx, int dy);
     void draw(Canvas &canvas, const std::vector<uint32_t> &palette) const;
@@ -210,5 +213,6 @@ class TileMap {
     int columns_, rows_, tileWidth_, tileHeight_, sheet_;
     int scrollX_ = 0, scrollY_ = 0, columnOffset_ = 0, rowOffset_ = 0;
     std::vector<uint32_t> cells_;
+    std::vector<int> rowOffsets_;
 };
 } // namespace grpp

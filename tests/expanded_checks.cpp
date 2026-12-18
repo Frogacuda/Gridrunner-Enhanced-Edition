@@ -69,7 +69,7 @@ int main(int argc, char **argv) {
     try {
         check(argc == 3, "ASSETS SCRATCH required");
         PlayerOptions options;
-        check(options.expanded && !options.original && options.cap == 200 && options.control == 1 &&
+        check(options.expanded && !options.original && options.cap == 200 && options.control == 2 &&
                   options.sensitivity == 10,
               "Fresh defaults changed");
         const auto file = std::filesystem::path(argv[2]) / "view-options.txt";
@@ -106,11 +106,10 @@ int main(int argc, char **argv) {
                                              d.y < view.y || d.y >= view.y + view.height);
             check(outside, "Draw to Edge stars remain clipped to source viewport");
         }
-        menu.open();
+        menu.navigate(PauseMenu::Graphics);
         menu.rebuild(options, false);
         FrontendInput i;
         i.vertical = -1;
-        menu.input(i);
         menu.input(i);
         menu.input(i);
         i = {};

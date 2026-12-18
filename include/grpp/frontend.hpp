@@ -12,7 +12,8 @@ int menuHit(std::vector<std::array<int, 4>> &, int x, int y);
 void drawMenuStars(Canvas &, const std::array<std::array<int32_t, 3>, 1000> &, int frame);
 enum class MenuPopulation { Directional, Drifting, Profile };
 void seedMenuParticles(EntityPool &, GameRandom &, int count, MenuPopulation);
-std::vector<TileMap> paginateInformation(const std::vector<std::string> &);
+std::vector<TileMap> paginateInformation(const std::vector<std::string> &,
+                                         bool includeNavigation = true);
 enum class FrontendView {
     Splash,
     Main,

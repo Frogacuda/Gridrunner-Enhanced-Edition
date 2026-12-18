@@ -63,6 +63,13 @@ class GlesRenderer {
     bool rgb565Uploads_ = true, rgb565Available_ = true, referenceTexture565_ = false;
     Viewport viewport_{};
     std::string driver_;
+#ifdef GRPP_ANDROID_RENDERER
+    const Assets *loadedAssets_ = nullptr;
+    uint64_t uploadedRevision_ = 0;
+    int generatedRows_ = 0, generatedHeight_ = 0;
+    struct PointCache;
+    std::unique_ptr<PointCache> points_;
+#endif
     std::unique_ptr<BeamRenderer> beams_;
     std::deque<void *> gpuFrames_;
     unsigned frameQueueLimit_ = 0;

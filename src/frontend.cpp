@@ -19,7 +19,8 @@ std::vector<std::array<int, 4>> layoutMenu(TileMap &map, const MenuSpec &spec, i
                                                        : spec.firstColor + int(i) * spec.colorStep;
             auto r = map.centeredText(label, spec.row + spec.gap + int(i) * spec.itemStep,
                                       (uint32_t(color) << 16) | 0xff00u);
-            rect = {r.x - padding, r.y - padding, r.x + r.width, r.y + r.height + padding};
+            rect = {r.x - padding, r.y - padding, r.x + r.width + (map.centersMenuRows() ? padding : 0),
+                    r.y + r.height + padding};
         }
         bounds.push_back(rect);
     }
@@ -61,15 +62,17 @@ void drawMenuStars(Canvas &canvas, const std::array<std::array<int32_t, 3>, 1000
     field.last = canvas.draws().size();
     canvas.starField(field);
 }
-std::vector<TileMap> paginateInformation(const std::vector<std::string> &paragraphs) {
-    const int colors[8] = {0, 65, 1, 66, 5, 70, 9, 80};
+std::vector<TileMap> paginateInformation(const std::vector<std::string> &paragraphs,
+                                         bool includeNavigation) {
+    const int colors[9] = {0, 65, 1, 66, 5, 70, 9, 80, 83};
     std::vector<TileMap> pages;
     size_t paragraph = 0;
     uint32_t color = 0;
     while (paragraph < paragraphs.size()) {
         const auto begin = paragraph;
         TileMap map(240, 320);
-        layoutMenu(map, original::readerMenu);
+        if (includeNavigation)
+            layoutMenu(map, original::readerMenu);
         int row = 3, x = 1;
         size_t cursor = 0;
         while (row < 30 && paragraph < paragraphs.size()) {
@@ -105,7 +108,7 @@ std::vector<TileMap> paginateInformation(const std::vector<std::string> &paragra
                         if (control == 9) {
                             ++row;
                             lineBreak = true;
-                        } else if (control < 8)
+                        } else if (control < 9)
                             color = uint32_t(colors[control]) << 16;
                     } else
                         color = 0;
@@ -323,7 +326,15 @@ void Frontend::enter(FrontendView view, bool initialize) {
             game_.pool_.at(size_t(i)).behavior = 0;
         break;
     case FrontendView::Reader:
-        pages_ = paginateInformation(original::information.at(size_t(document_)));
+        if (document_ == 4)
+            pages_ = paginateInformation({
+                "%1Gridrunner++ Enhanced Edition%0 is an enhanced port of the original "
+                "Gridrunner++ for modern %3Windows%0 and %3Android%0 devices. It offers "
+                "optional enhancements to graphics, presentation, and framerate, alongside "
+                "support for touch and controller input. It was developed by %1Travis Fahs%0 "
+                "with permission from %8Yak%0."}, false);
+        else
+            pages_ = paginateInformation(original::information.at(size_t(document_)), false);
         page_ = 0;
         break;
     case FrontendView::Campaign: {
@@ -382,6 +393,7 @@ void Frontend::enter(FrontendView view, bool initialize) {
 }
 void Frontend::rebuild() {
     map_.clear();
+    map_.centerMenuRows(editionMenu_);
     bounds_.clear();
     switch (view_) {
     case FrontendView::ReplayPrompt:
@@ -435,11 +447,11 @@ void Frontend::rebuild() {
             spec.gap = 4;
             spec.itemStep = 4;
             spec.items = {
-                {"Play Gridrunner Now!", {}},
-                {aofActive_ ? "Arse on Fire Special Edition" : "Gridrunner ++ (Standard)", {}},
+                {"New Game", {}},
                 {"Restart Best", {}},
                 {"Information", {}},
                 {"Save Slots/Replays", {}},
+                {aofActive_ ? "Arse on Fire Special Edition" : "Gridrunner ++ (Standard)", {}},
                 {"Exit", {}}};
             bounds_ = layoutMenu(map_, spec);
         } else
@@ -454,9 +466,16 @@ void Frontend::rebuild() {
                               36, 0x41ff00);
         }
         break;
-    case FrontendView::About:
-        bounds_ = layoutMenu(map_, original::aboutMenu);
+    case FrontendView::About: {
+        auto spec = original::aboutMenu;
+        if (editionMenu_) {
+            spec.items.back().color = spec.firstColor + 4 * spec.colorStep;
+            spec.items.insert(spec.items.end() - 1,
+                              MenuItem{"ABOUT ENHANCED EDITION", {}, spec.firstColor});
+        }
+        bounds_ = layoutMenu(map_, spec);
         break;
+    }
     case FrontendView::Players: {
         std::vector<std::string> names;
         for (auto &p : scores_.players)
@@ -512,7 +531,7 @@ void Frontend::rebuild() {
             bounds_.resize(2);
             auto action = [&](const char *label, int row) {
                 auto r = map_.centeredText(label, row, 0x41ff00);
-                bounds_.push_back({r.x - 8, r.y - 8, r.x + r.width, r.y + r.height + 8});
+                bounds_.push_back({r.x - 8, r.y - 8, r.x + r.width + 8, r.y + r.height + 8});
             };
             action("Start Game", 22);
             if (level_ == 0)
@@ -524,10 +543,18 @@ void Frontend::rebuild() {
     }
     case FrontendView::Reader:
         map_ = pages_.at(size_t(page_));
-        bounds_ = layoutMenu(map_, original::readerMenu);
+        map_.centerMenuRows(editionMenu_);
+        if (editionMenu_ && pages_.size() == 1) {
+            auto spec = original::readerMenu;
+            spec.gap += int(spec.items.size() - 1) * spec.itemStep;
+            spec.items = {spec.items.back()};
+            bounds_ = layoutMenu(map_, spec);
+        } else
+            bounds_ = layoutMenu(map_, original::readerMenu);
         break;
     case FrontendView::Campaign:
         map_ = pages_.at(size_t(page_));
+        map_.centerMenuRows(editionMenu_);
         bounds_ = layoutMenu(map_, original::continueMenu, 0);
         break;
     case FrontendView::HighScores:
@@ -810,16 +837,16 @@ void Frontend::activate(int item) {
             case 0:
                 enter(FrontendView::Level);
                 break;
-            case 1:
+            case 4:
                 switchEdition();
                 break;
-            case 2:
+            case 1:
                 startGameplay(true);
                 break;
-            case 3:
+            case 2:
                 enter(FrontendView::About);
                 break;
-            case 4:
+            case 3:
                 enter(FrontendView::Players);
                 break;
             default:
@@ -840,20 +867,22 @@ void Frontend::activate(int item) {
             enter(FrontendView::Farewell);
         break;
     case FrontendView::About:
-        if (item < 4) {
+        if (item < (editionMenu_ ? 5 : 4)) {
             document_ = item;
             enter(FrontendView::Reader);
         } else
             enter(FrontendView::Main);
         break;
     case FrontendView::Reader:
-        if (item == 0) {
+        if (bounds_.size() == 1)
+            enter(FrontendView::About);
+        else if (item == 0) {
             page_ = std::max(0, page_ - 1);
             rebuild();
         } else if (item == 1 && page_ + 1 < int(pages_.size())) {
             ++page_;
             rebuild();
-        } else
+        } else if (item == 2 || !editionMenu_)
             enter(FrontendView::About);
         break;
     case FrontendView::Players:
@@ -982,6 +1011,11 @@ void Frontend::drawMenu(const FrontendInput &input) {
         g.hud(visual, frame);
     }
     const auto firstText = g.canvas_.draws().size();
+    if (view_ == FrontendView::Reader && document_ == 4) {
+        // Combined emphasis for Yak blends the heading and pulsing text cycles.
+        g.textPalette_[82] = ((g.textPalette_[64] & 0xfefefefeu) >> 1) +
+                             ((g.textPalette_[65] & 0xfefefefeu) >> 1);
+    }
     map_.draw(g.canvas_, g.textPalette_);
     if (editionMenu_ && !aofActive_ && view_ == FrontendView::Main)
         g.canvas_.markTitleCreditSince(firstText, 48);
@@ -996,14 +1030,14 @@ void Frontend::drawMenu(const FrontendInput &input) {
     }
     if (view_ == FrontendView::Name) {
         const int bounce = std::abs(int(uint32_t(mul32(g.frame_, 64)) & 511u) - 255) - 128;
-        visual.sprite(4, nameLetter_ * 8 + 20, asr32(bounce, 5) + 160);
+        visual.sprite(4, nameLetter_ * 8 + (editionMenu_ ? 16 : 20), asr32(bounce, 5) + 160);
         g.canvas_.image(0, {nameLetter_ * 8 + 8, 16, 8, 8}, 104, 100, 32, 32,
                         {true, packOriginalColor(visual.color(0)), 0});
     }
     int hover =
         input.pointerActive ? menuHit(bounds_, input.pointer.x, input.pointer.y) : selected_;
     const bool hasChoices = view_ != FrontendView::Splash && view_ != FrontendView::HighScores &&
-                            view_ != FrontendView::Farewell && view_ != FrontendView::Reader &&
+                            view_ != FrontendView::Farewell &&
                             view_ != FrontendView::Campaign;
     if (hover >= 0 && hasChoices) {
         const auto &r = bounds_[size_t(hover)];
@@ -1137,7 +1171,10 @@ void Frontend::step(const FrontendInput &input) {
         } else if (input.vertical && !bounds_.empty())
             selected_ = (selected_ + input.vertical + int(bounds_.size())) % int(bounds_.size());
         if (input.horizontal) {
-            if (view_ == FrontendView::Main && editionMenu_ && selected_ == 1)
+            if (view_ == FrontendView::Reader && pages_.size() > 1) {
+                page_ = std::clamp(page_ + input.horizontal, 0, int(pages_.size()) - 1);
+                rebuild();
+            } else if (view_ == FrontendView::Main && editionMenu_ && selected_ == 4)
                 switchEdition();
             else if (view_ == FrontendView::Level && (!editionMenu_ || selected_ < 2))
                 levelChange(input.horizontal);

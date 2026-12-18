@@ -65,6 +65,13 @@ BeamRenderer::BeamRenderer() {
     glGenTextures(1, &radianceTexture_);
     glGenTextures(1, &coverageTexture_);
     glGenFramebuffers(1, &radianceFramebuffer_);
+#ifdef GRPP_ANDROID_RENDERER
+    if (!glad_glVertexAttribDivisor)
+        glad_glVertexAttribDivisor = reinterpret_cast<PFNGLVERTEXATTRIBDIVISORPROC>(
+            SDL_GL_GetProcAddress("glVertexAttribDivisor"));
+    if (!glad_glVertexAttribDivisor)
+        throw std::runtime_error("GLES instance attributes unavailable");
+#endif
     glGenVertexArrays(1, &vao_);
     glBindVertexArray(vao_);
     glGenBuffers(1, &buffer_);
@@ -142,18 +149,34 @@ void BeamRenderer::endFrame(unsigned target, int width, int height, int orientat
     glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
 }
 void BeamRenderer::drawGrid(const DecorativeGrid &grid, double offset, int width, int height,
-                            int logicalWidth, int logicalHeight, int x, int y) {
+                            int logicalWidth, int logicalHeight, int x, int y, bool clearFrame) {
+#ifdef GRPP_ANDROID_RENDERER
+    if (grid.pattern != lastPattern_ || grid.projection != lastProjection_ ||
+        width != lastWidth_ || height != lastHeight_) {
+        cacheSx_ = 0;
+        lastPattern_ = grid.pattern;
+        lastProjection_ = grid.projection;
+        lastWidth_ = width;
+        lastHeight_ = height;
+    }
+#else
+    (void)clearFrame;
     atlasStats_ = {};
+#endif
     const auto planes = projectGrid(grid, offset);
     const float sx = float(grid.displayScaleX * width / logicalWidth),
                 sy = float(grid.displayScaleY * height / logicalHeight);
     const float w = std::clamp(float(2 * height / 720. * grid.beamWidthScale), .35f, 16.f);
+#ifdef GRPP_ANDROID_RENDERER
+    drawAtlas(planes, sx, sy, w, width, height, x, y, clearFrame);
+#else
     drawAtlas(planes, sx, sy, w, width, height, x, y);
+#endif
 }
 void BeamRenderer::drawGridPlanes(const std::vector<GridPlane> &planes, float sx, float sy,
                                   float beamWidth, int width, int height, int x, int y,
-                                  float bakeScale) {
-    const int programIndex = bakeScale != 1 ? 1 : 0;
+                                  float bakeScale, bool packed) {
+    const int programIndex = packed || bakeScale != 1 ? 1 : 0;
     unsigned &gridProgram = gridPrograms_[programIndex];
     if (!gridProgram) {
         const auto vertex = gridVertexSource(bakeScale != 1);
@@ -166,6 +189,8 @@ void BeamRenderer::drawGridPlanes(const std::vector<GridPlane> &planes, float sx
                 throw std::logic_error("Beam style declaration missing");
             fragment.replace(pos, uniform.size(), "flat in vec4 beamStyle;");
         }
+        if (packed)
+            fragment.insert(fragment.find('\n') + 1, "#define PACK_GRID\n");
         const unsigned v = compileBeam(GL_VERTEX_SHADER, vertex.c_str()),
                        f = compileBeam(GL_FRAGMENT_SHADER, fragment.c_str());
         gridProgram = glCreateProgram();
@@ -369,5 +394,9 @@ void BeamRenderer::draw(const std::vector<Draw> &commands, int width, int height
     flush();
     glBlendFuncSeparate(GL_ONE, GL_ONE_MINUS_SRC_ALPHA, GL_ZERO, GL_ONE_MINUS_SRC_ALPHA);
 }
+#ifdef GRPP_ANDROID_RENDERER
+#include "android_grid_atlas.inl"
+#else
 #include "grid_atlas.inl"
+#endif
 } // namespace grpp

@@ -74,7 +74,7 @@ int main(int argc, char **argv) {
             auto capture = [&](const char *name) { captureCanvas(f.canvas(), name); };
             auto click = [&](size_t item) {
                 if (f.view() == FrontendView::Main) {
-                    const size_t actions[] = {3, 4, 0, 2, 5, 5};
+                    const size_t actions[] = {2, 3, 0, 1, 5, 5};
                     item = actions[item];
                 }
                 const auto &r = f.menuBounds().at(item);
@@ -220,11 +220,15 @@ int main(int argc, char **argv) {
                          "rotate correctly in both directions\n";
             click(0);
             capture("about");
-            for (size_t doc = 0; doc < 4; ++doc) {
+            for (size_t doc = 0; doc < 5; ++doc) {
                 click(doc);
                 capture(("reader-" + std::to_string(doc)).c_str());
-                for (int p = 0; p < 12 && f.view() == FrontendView::Reader; ++p)
+                if (f.menuBounds().size() > 1) {
                     click(1);
+                    click(0);
+                }
+                click(f.menuBounds().size() - 1);
+                require(f.view() == FrontendView::About, "Reader failed to return to About");
             }
             back();
             click(1);
@@ -584,7 +588,7 @@ int main(int argc, char **argv) {
             FrontendInput select;
             select.confirm = true;
             edition->step(select);
-            auto er = edition->menuBounds().at(1);
+            auto er = edition->menuBounds().at(4);
             select = {};
             select.pointer = {(er[0] + er[2]) / 2, (er[1] + er[3]) / 2, 0, 0};
             select.pointerActive = select.pointerReleased = true;
@@ -639,7 +643,7 @@ int main(int argc, char **argv) {
                 edition->step({});
             captureCanvas(edition->canvas(), "aof-endurance");
             editionTitle();
-            editionClick(1);
+            editionClick(4);
             require(!edition->arseEdition(), "No-save title cannot switch back");
             captureCanvas(edition->canvas(), "standard-title-restored");
             editionClick(0);

@@ -294,7 +294,7 @@ int main(int argc, char **argv) {
                   !controllerBackAllowed(FrontendView::About) &&
                   !controllerBackAllowed(FrontendView::Players) &&
                   !controllerBackAllowed(FrontendView::Slot) &&
-                  !controllerBackAllowed(FrontendView::Reader) &&
+                  controllerBackAllowed(FrontendView::Reader) &&
                   controllerBackAllowed(FrontendView::Level),
               "Controller B routing failed");
         PlayerOptions off;
@@ -303,6 +303,28 @@ int main(int argc, char **argv) {
                   off.touchControlCount(false) == 4 && PlayerOptions{}.touchEnabled() &&
                   PlayerOptions{}.touchControlCount(false) == 3,
               "Touch Off must remain disabled without a secondary input");
+        const auto checkCaps = [](double hz, std::initializer_list<int> cycle) {
+            FrameCaps caps(hz);
+            int previous = FrameCaps::Max;
+            for (int cap : cycle) {
+                check(caps.next(previous, 1) == cap && caps.next(cap, -1) == previous,
+                      "Frame cap cycle did not match the display");
+                previous = cap;
+            }
+        };
+        checkCaps(24, {200});
+        checkCaps(29.97, {30, 200});
+        checkCaps(50, {30, 200});
+        for (double hz : {59.94, 60., 60.168, 90., 100.})
+            checkCaps(hz, {30, 60, 200});
+        for (double hz : {119.88, 120., 144., 240.})
+            checkCaps(hz, {30, 60, 120, 200});
+        check(FrameCaps(60).label(200) == "Frame cap: Max" &&
+                  FrameCaps(60).label(60) == "Frame cap: 60" &&
+                  FrameCaps(60).label(120) == "Frame cap: Max" &&
+                  FrameCaps(60).next(120, -1) == 60 && FrameCaps(60).next(120, 1) == 30 &&
+                  FrameCaps(120).label(120) == "Frame cap: 120",
+              "Frame cap labels or saved selection after a display change are incorrect");
         PlayerOptions settings;
         PauseMenu menu;
         menu.open();
@@ -313,11 +335,13 @@ int main(int argc, char **argv) {
         check(menu.input(i) == -1 && menu.selected() == 1, "Pause selection navigation failed");
         i = {};
         i.confirm = true;
-        check(menu.input(i) == 1, "Graphics activation failed");
+        check(menu.input(i) == PauseMenu::Graphics, "Graphics activation failed");
+        menu.navigate(PauseMenu::Graphics);
+        menu.rebuild(settings);
         i = {};
         i.back = true;
-        check(menu.input(i) == 0, "Pause back failed");
-        auto r = menu.bounds()[3];
+        check(menu.input(i) == PauseMenu::Back, "Pause back failed");
+        auto r = menu.bounds()[2];
         i = {};
         i.pointerActive = true;
         i.pointer = {(r[0] + r[2]) / 2, (r[1] + r[3]) / 2, 1, 1};

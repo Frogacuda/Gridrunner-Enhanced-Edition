@@ -109,7 +109,7 @@ int main(int argc, char **argv) {
                 confirm(f);
                 check(f.menuBounds().size() == 6, "Missing title actions");
                 if (aof) {
-                    click(f, 1);
+                    click(f, 4);
                     check(f.view() == FrontendView::Main && f.arseEdition() && assets.arse(),
                           "Edition toggle starts gameplay");
                     check(f.audioResetRequested() && f.sounds() == std::vector<int>{7},
@@ -154,16 +154,16 @@ int main(int argc, char **argv) {
                 while (f.view() != FrontendView::Main)
                     confirm(f);
                 check(f.arseEdition() == aof, "Edition lost when returning to title");
-                click(f, 2);
+                click(f, 1);
                 check(f.view() == FrontendView::Playing && !f.game().endurance() &&
                           f.game().stage() == (aof ? 3u : 2u) && f.game().lives() == (aof ? 6 : 5),
                       "Resume inherits Endurance or loses checkpoint");
                 back(f);
                 while (f.view() != FrontendView::Main)
                     confirm(f);
-                click(f, 1);
+                click(f, 4);
                 check(f.arseEdition() != aof && assets.arse() != aof, "Reverse edition switch");
-                click(f, 1);
+                click(f, 4);
                 check(f.scores().selectedPlayer == 1u, "Edition toggle changes active player");
             }
         // Mainline level navigation groups +/- into one keyboard/controller row.
@@ -174,7 +174,7 @@ int main(int argc, char **argv) {
             f->editionMenu(true);
             confirm(*f);
             if (aof)
-                click(*f, 1);
+                click(*f, 4);
             click(*f, 0);
             FrontendInput left;
             left.horizontal = -1;
@@ -211,9 +211,9 @@ int main(int argc, char **argv) {
             f->editionMenu(true);
             confirm(*f);
             if (aof)
-                click(*f, 1);
-            for (int profile = 0; profile < 5; ++profile) {
                 click(*f, 4);
+            for (int profile = 0; profile < 5; ++profile) {
+                click(*f, 3);
                 click(*f, size_t(profile));
                 if (profile < 4)
                     click(*f, 3);

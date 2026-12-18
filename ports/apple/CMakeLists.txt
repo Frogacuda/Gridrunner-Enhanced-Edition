@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(GridrunnerApple VERSION 1.0.0 LANGUAGES C CXX)
+project(GridrunnerApple VERSION 1.3.0 LANGUAGES C CXX)
 
 if(NOT APPLE OR NOT CMAKE_SYSTEM_NAME MATCHES "^(Darwin|iOS)$")
     message(FATAL_ERROR "This optional build requires a macOS or iOS Apple toolchain. Use the source root for Windows/Android.")

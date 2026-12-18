@@ -43,8 +43,14 @@ in vec2 strokeLocal;in vec2 strokeBeam;in vec4 strokeTint;flat in vec4 strokeRam
 uniform vec4 beamStyle; // intensity, halo, spread, white-hot
 uniform vec4 phosphorResponse; // point boost, intersection boost, whitening limit, encoding scale
 uniform int roundCull;
-layout(location=0) out vec4 colour;layout(location=1) out vec4 coverage;
+layout(location=0) out vec4 colour;
+#ifdef PACK_GRID
+vec4 coverage;
+void emitLight(){
+#else
+layout(location=1) out vec4 coverage;
 void main(){
+#endif
  float endpoint=max(max(-strokeLocal.x,strokeLocal.x-strokeBeam.x),0.0);
  float d2=endpoint*endpoint+strokeLocal.y*strokeLocal.y;
  float reach=min(64.0,max(2.0,strokeBeam.y*beamStyle.z*2.0));
@@ -109,6 +115,12 @@ void main(){
  colour=vec4(vec3(1)-exp(-light*phosphorResponse.w),0);
  coverage=vec4(1.0-exp(-exp2(-4.0*d2/aa2)*.5),0,0,0);
 }
+#ifdef PACK_GRID
+void main(){
+ emitLight();
+ colour.g=coverage.r;
+}
+#endif
 )NEON";
 inline const char *beamResolveVertexSource = R"NEON(#version 300 es
 precision highp float;

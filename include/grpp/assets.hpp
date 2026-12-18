@@ -47,6 +47,11 @@ class Assets {
     // source frames into page 5 (eight descriptors per family).
     // Original placement order and descriptor numbering are retained.
     void makeOrientations(size_t sourceSprite, size_t family);
+#ifdef GRPP_ANDROID_RENDERER
+    void prepareStage(bool aof);
+    int generatedRows() const { return generatedRows_; }
+    uint64_t sheetRevision() const { return sheetRevision_; }
+#endif
     void loadCampaignImage(); // Source temporarily replaces generated page 5.
   private:
     void appendGenerated(Image image, size_t descriptor);
@@ -54,6 +59,11 @@ class Assets {
     std::vector<SpriteRect> sprites_;
     std::filesystem::path root_;
     bool arse_ = false;
+#ifdef GRPP_ANDROID_RENDERER
+    int generatedRows_ = 0;
+    bool loadedAof_ = false;
+    uint64_t sheetRevision_ = 0;
+#endif
     int atlasX_ = 0, atlasY_ = 0, atlasBottom_ = 0;
 };
 } // namespace grpp

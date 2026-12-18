@@ -15,6 +15,13 @@ independently tracks the display rate and configured cap. GPU fences bound queue
 work without blocking event polling or simulation; unsupported sync disables the
 queue limit safely.
 
+On Android the native setting requests the fastest same-resolution display mode.
+When EGL supplies display timestamps, NativeRefresh estimates the actual rate
+over at least 64 refresh intervals. Near 60 Hz, DisplayPacer also uses delayed
+composition times to align submissions and reduce sustained queue buildup.
+Missing feedback leaves the display clock running at the reported rate. Surface
+and focus changes reset timing samples. Input and simulation keep their own clock.
+
 Positions and velocities retain source fixed-point units and wrapping arithmetic.
 Entity words can be reused by different behaviors; documented aliases do not imply
 one uniform meaning across types. Source-owned draw effects and random consumption
@@ -52,6 +59,18 @@ cells, bakes their accepted shading into bounded radiance/coverage textures, and
 stamps disjoint occupied regions; other planes use Arms. The atlas is bounded to
 5 MiB and submissions to 8,192 stamps per draw. Uniform locations, meshes and
 scratch vectors are reused. Distant planes are retained.
+
+Android uses native-resolution cells. The red and blue grid leaves green
+available for coverage, so the atlas uses one 4 MiB texture. Planes with green
+light draw directly. Distant cells can reuse their shape while spacing and
+energy stay within 2% of the last bake. Color changes refresh the light.
+Projection and scrolling still update every frame.
+
+Android batches consecutive compatible sprites in painter order and samples
+neutral particle profiles at the current presentation scale. Each point keeps
+its tint and exposure. Stage changes within an edition regenerate only the
+rotated sprites on page 5 and upload the union of the old and new rows.
+Changes of edition, sheet size or source assets invalidate the relevant data.
 
 The beam shader distinguishes ordinary segments, patterned points and depth
 ramps. Faint samples sharing a physical pixel aggregate before batching, retaining

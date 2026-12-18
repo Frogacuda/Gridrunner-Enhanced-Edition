@@ -50,8 +50,16 @@ void main() {
     if(mode==4){float b=clamp((127.0-203.0/256.0*(159.5-abs(uv.y-159.5)))/255.0,0.0,1.0);outputColor=vec4(encodeLight(vec3(0,0,b)),1);beamCoverage.a=1.0;return;}
     if(mode==3){float a=0.0;for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++)a+=maskAt(uv+vec2(float(x),float(y))*sampleStep);outputColor=vec4(encodeLight(foreground.rgb*a*(0.30/9.0)),0.0);return;}
     if(mode==2) { outputColor=vec4(encodePremultiplied(tint.rgb,tint.a),tint.a);beamCoverage.a=tint.a;return; }
-    vec4 c=texture(image,clamp(uv,uvBounds.xy,uvBounds.zw));
-    if(mode==0) { outputColor=vec4(encodeLight(c.rgb),1.0);beamCoverage.a=1.0;return; }
+)"
+#ifdef GRPP_ANDROID_RENDERER
+R"(    vec4 bounds=mode==5?tint:uvBounds;
+    vec4 c=texture(image,clamp(uv,bounds.xy,bounds.zw));
+)"
+#else
+R"(    vec4 c=texture(image,clamp(uv,uvBounds.xy,uvBounds.zw));
+)"
+#endif
+R"(    if(mode==0) { outputColor=vec4(encodeLight(c.rgb),1.0);beamCoverage.a=1.0;return; }
     vec3 rgb=foreground.a>0.5 ? foreground.rgb*c.a : c.rgb;
     float a=c.a;
     if(background.a>0.5) { rgb+=background.rgb*(1.0-c.a); a=1.0; }
@@ -76,8 +84,8 @@ void setColor(int uniform, uint16_t value, bool enabled = true) {
     const auto c = expand565(value, false);
     glUniform4f(uniform, c.r / 255.f, c.g / 255.f, c.b / 255.f, enabled ? 1.f : 0.f);
 }
-unsigned spriteProgram(const char *fragment) {
-    const unsigned vs = shader(GL_VERTEX_SHADER, vertexSource),
+unsigned spriteProgram(const char *fragment, const char *vertex = vertexSource) {
+    const unsigned vs = shader(GL_VERTEX_SHADER, vertex),
                    fs = shader(GL_FRAGMENT_SHADER, fragment);
     const unsigned result = glCreateProgram();
     glAttachShader(result, vs);
@@ -96,6 +104,9 @@ unsigned spriteProgram(const char *fragment) {
     return result;
 }
 } // namespace
+#ifdef GRPP_ANDROID_RENDERER
+#include "particle_sprites.inl"
+#endif
 void GlesRenderer::selectProgram(bool phosphor) {
     activeUniforms_ = &spriteUniforms_[phosphor ? 1 : 0];
     program_ = phosphor ? phosphorProgram_ : plainProgram_;
@@ -221,12 +232,18 @@ GlesRenderer::GlesRenderer(SDL_Window *window, const Assets &assets) : window_(w
     glDisable(GL_DITHER);
     glEnable(GL_BLEND);
     glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+#ifdef GRPP_ANDROID_RENDERER
+    points_ = std::make_unique<PointCache>();
+#endif
     beams_ = std::make_unique<BeamRenderer>();
 }
 GlesRenderer::~GlesRenderer() {
     if (context_) {
         for (const auto &frame : gpuFrames_)
             glDeleteSync(static_cast<GLsync>(frame));
+#ifdef GRPP_ANDROID_RENDERER
+        points_.reset();
+#endif
         beams_.reset();
         if (plainProgram_)
             glDeleteProgram(plainProgram_);
@@ -248,6 +265,26 @@ GlesRenderer::~GlesRenderer() {
 void GlesRenderer::upload(unsigned texture, const Image &image, bool opaque, bool prescale) {
     uploadPixels(texture, image.pixels, image.width, image.height, opaque, prescale);
 }
+#ifdef GRPP_ANDROID_RENDERER
+// Prescale after decoding, so each source pixel is converted only once.
+static void expandRows(const std::vector<uint16_t> &source, std::vector<Rgba> &pixels,
+                       int width, int height, int scale, bool opaque) {
+    const size_t pitch = size_t(width) * scale;
+    for (int y = 0; y < height; ++y) {
+        auto *row = pixels.data() + size_t(y) * pitch * scale;
+        const auto *src = source.data() + size_t(y) * width;
+        if (scale == 1) {
+            for (int x = 0; x < width; ++x)
+                row[x] = expand565(src[x], !opaque);
+        } else {
+            for (int x = 0; x < width; ++x)
+                std::fill_n(row + x * scale, scale, expand565(src[x], !opaque));
+            for (int i = 1; i < scale; ++i)
+                std::copy_n(row, pitch, row + i * pitch);
+        }
+    }
+}
+#endif
 void GlesRenderer::uploadPixels(unsigned texture, const std::vector<uint16_t> &source, int width,
                                 int height, bool opaque, bool prescale) {
     if (rgb565Uploads_ && rgb565Available_ && texture == referenceTexture_ && opaque) {
@@ -283,10 +320,14 @@ void GlesRenderer::uploadPixels(unsigned texture, const std::vector<uint16_t> &s
     std::vector<Rgba> temporary;
     auto &pixels = texture == referenceTexture_ ? referencePixels_ : temporary;
     pixels.resize(size_t(width * scale) * height * scale);
+#ifdef GRPP_ANDROID_RENDERER
+    expandRows(source, pixels, width, height, scale, opaque);
+#else
     for (int y = 0; y < height * scale; ++y)
         for (int x = 0; x < width * scale; ++x)
             pixels[size_t(y) * width * scale + x] =
                 expand565(source[size_t(y / scale) * width + x / scale], !opaque);
+#endif
 
     glBindTexture(GL_TEXTURE_2D, texture);
     glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
@@ -308,6 +349,35 @@ void GlesRenderer::uploadPixels(unsigned texture, const std::vector<uint16_t> &s
         referenceTexture565_ = false;
 }
 void GlesRenderer::reloadPages(const Assets &assets) {
+#ifdef GRPP_ANDROID_RENDERER
+    const auto &page = assets.page(5);
+    const int rows = assets.generatedRows();
+    if (loadedAssets_ == &assets && uploadedRevision_ == assets.sheetRevision()) {
+        // The campaign picture changes the sheet dimensions. Reallocate on
+        // either transition. Otherwise cover the old and new footprints so
+        // a smaller set of rotations never leaves stale pixels behind.
+        if (page.height == generatedHeight_ && page.height == 512) {
+            const int dirty = std::max(generatedRows_, rows);
+            if (dirty > 0) {
+                std::vector<Rgba> pixels(size_t(page.width) * dirty * 9);
+                expandRows(page.pixels, pixels, page.width, dirty, 3, false);
+                glBindTexture(GL_TEXTURE_2D, textures_[5]);
+                glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+                glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, page.width * 3, dirty * 3,
+                                GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
+            }
+        } else {
+            upload(textures_[5], page);
+        }
+        generatedRows_ = rows;
+        generatedHeight_ = page.height;
+        return;
+    }
+    generatedRows_ = rows;
+    generatedHeight_ = page.height;
+    loadedAssets_ = &assets;
+    uploadedRevision_ = assets.sheetRevision();
+#endif
     for (size_t i = 0; i < textures_.size(); ++i)
         upload(textures_[i], assets.page(i));
 }
@@ -391,6 +461,17 @@ void GlesRenderer::present(const Canvas &sourceCanvas, const Assets &assets, boo
     } else
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
 
+    viewport_ = makeViewport(width, height, aspect, logicalWidth, logicalHeight);
+#ifdef GRPP_ANDROID_RENDERER
+    if (phosphor && !reference) {
+        float correction = 1.f;
+        if (expanded) {
+            const auto v = makeViewport(width, height, aspect, sourceCanvas.width(), sourceCanvas.height());
+            correction = float(v.height) / height;
+        }
+        points_->prepare(canvas, viewport_.width, viewport_.height, correction);
+    }
+#endif
     selectProgram(phosphor);
     if (phosphor)
         beams_->beginFrame(width, height);
@@ -402,11 +483,22 @@ void GlesRenderer::present(const Canvas &sourceCanvas, const Assets &assets, boo
             glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
     };
     normalBlend();
-    viewport_ = makeViewport(width, height, aspect, logicalWidth, logicalHeight);
+#ifdef GRPP_ANDROID_RENDERER
+    // On tiled GPUs, clearing the main frame before an atlas update can
+    // split it into two passes. Start a black grid frame after the bake.
+    const bool black = !reference && canvas.clearColor() == 0;
+    bool deferClear = phosphor && black && !canvas.draws().empty() &&
+                      canvas.draws().front().sheet == -4 && !canvas.draws().front().referenceOnly &&
+                      viewport_.width > 0 && viewport_.height > 0;
+#else
+    constexpr bool black = false;
+    constexpr bool deferClear = false;
+#endif
     glDisable(GL_SCISSOR_TEST);
     glViewport(0, 0, width, height);
     glClearColor(0, 0, 0, phosphor ? 0.f : 1.f);
-    glClear(GL_COLOR_BUFFER_BIT);
+    if (!deferClear)
+        glClear(GL_COLOR_BUFFER_BIT);
     if (viewport_.width == 0 || viewport_.height == 0)
         return;
     glViewport(viewport_.x, height - viewport_.y - viewport_.height, viewport_.width,
@@ -421,11 +513,11 @@ void GlesRenderer::present(const Canvas &sourceCanvas, const Assets &assets, boo
     };
     const GLfloat clearInk[]{encodeClear(clear.r), encodeClear(clear.g), encodeClear(clear.b),
                              phosphor ? 0.f : 1.f};
-    if (phosphor) {
+    if (phosphor && !black) {
         const GLfloat zero[]{0, 0, 0, 0};
         glClearBufferfv(GL_COLOR, 0, clearInk);
         glClearBufferfv(GL_COLOR, 1, zero);
-    } else {
+    } else if (!phosphor) {
         glClearColor(clearInk[0], clearInk[1], clearInk[2], clearInk[3]);
         glClear(GL_COLOR_BUFFER_BIT);
     }
@@ -456,19 +548,38 @@ void GlesRenderer::present(const Canvas &sourceCanvas, const Assets &assets, boo
     auto &beamBatch = beamBatchScratch_;
     beamBatch.clear();
     auto flushBeams = [&]() {
-        if (beamBatch.empty())
+#ifdef GRPP_ANDROID_RENDERER
+        const bool havePoints = points_->pending != 0;
+#else
+        constexpr bool havePoints = false;
+#endif
+        if (beamBatch.empty() && !havePoints)
             return;
         glScissor(viewport_.x, height - viewport_.y - viewport_.height, viewport_.width,
                   viewport_.height);
-        beams_->draw(beamBatch, viewport_.width, viewport_.height, logicalWidth, logicalHeight,
-                     viewport_.x, height - viewport_.y - viewport_.height);
+#ifdef GRPP_ANDROID_RENDERER
+        if (havePoints)
+            points_->draw(viewport_.width, viewport_.height);
+        else
+#endif
+            beams_->draw(beamBatch, viewport_.width, viewport_.height, logicalWidth, logicalHeight,
+                         viewport_.x, height - viewport_.y - viewport_.height);
         beamBatch.clear();
         glUseProgram(program_);
         glBindVertexArray(vao_);
         glBindBuffer(GL_ARRAY_BUFFER, buffer_);
         normalBlend();
     };
+#ifdef GRPP_ANDROID_RENDERER
+    constexpr bool batchSprites = true;
+#else
+    constexpr bool batchSprites = false;
+#endif
     bool batchDirect = false;
+    unsigned batchTexture = 0;
+    int batchFilter = 0;
+    Paint batchPaint{};
+    float batchOpacity = 0;
     auto clip = [&](bool direct) {
         int cw = direct ? viewport_.width
                         : int(std::ceil(viewport_.width * float(logicalWidth - 1) / logicalWidth));
@@ -481,13 +592,40 @@ void GlesRenderer::present(const Canvas &sourceCanvas, const Assets &assets, boo
         if (batch.empty())
             return;
         clip(batchDirect);
-        glUniform1i(mode_, 2);
+        if (batchTexture) {
+            glBindTexture(GL_TEXTURE_2D, batchTexture);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, batchFilter);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, batchFilter);
+            glUniform1i(mode_, 5);
+            setColor(foreground_, batchPaint.foreground, batchPaint.foreground != 0);
+            setColor(background_, batchPaint.background, batchPaint.background != 0);
+            glUniform1f(uniform(Uniform::Opacity), batchOpacity);
+            batchTexture = 0;
+        } else
+            glUniform1i(mode_, 2);
         glBufferData(GL_ARRAY_BUFFER, GLsizeiptr(batch.size() * sizeof(float)), batch.data(),
                      GL_STREAM_DRAW);
         glDrawArrays(GL_TRIANGLES, 0, GLsizei(batch.size() / 8));
         batch.clear();
     };
-    for (auto draw : reference && !expanded ? referenceDraw : canvas.draws()) {
+    const auto &commands = reference && !expanded ? referenceDraw : canvas.draws();
+    for (size_t index = 0; index < commands.size(); ++index) {
+        const auto &source = commands[index];
+#ifdef GRPP_ANDROID_RENDERER
+        if (source.sheet == -3 && !source.referenceOnly && phosphor && !reference) {
+            auto status = points_->status(index);
+            if (status == PointCache::Outside)
+                continue;
+            if (status == PointCache::Cached) {
+                flush();
+                if (!beamBatch.empty())
+                    flushBeams();
+                ++points_->pending;
+                continue;
+            }
+        }
+#endif
+        auto draw = source;
         if (draw.referenceOnly)
             continue;
         if (!reference && draw.legacyTitleCredit && artworkTextures_[StandardTitle])
@@ -499,7 +637,10 @@ void GlesRenderer::present(const Canvas &sourceCanvas, const Assets &assets, boo
                       viewport_.height);
             beams_->drawGrid(canvas.decorativeGrid(), decorativeFrameOffset, viewport_.width,
                              viewport_.height, logicalWidth, logicalHeight, viewport_.x,
-                             height - viewport_.y - viewport_.height);
+                             height - viewport_.y - viewport_.height, deferClear);
+#ifdef GRPP_ANDROID_RENDERER
+            deferClear = false;
+#endif
             glUseProgram(program_);
             glBindVertexArray(vao_);
             glBindBuffer(GL_ARRAY_BUFFER, buffer_);
@@ -508,12 +649,16 @@ void GlesRenderer::present(const Canvas &sourceCanvas, const Assets &assets, boo
         }
         if (draw.sheet == -3) {
             flush();
+#ifdef GRPP_ANDROID_RENDERER
+            if (points_->pending)
+                flushBeams();
+#endif
             beamBatch.push_back(draw);
             continue;
         }
         flushBeams();
         if (draw.sheet == -1 && !draw.smoothIntro) {
-            if (!batch.empty() && batchDirect != draw.direct)
+            if (!batch.empty() && (batchTexture || batchDirect != draw.direct))
                 flush();
             batchDirect = draw.direct;
             auto color = expand565(draw.color, false);
@@ -526,8 +671,13 @@ void GlesRenderer::present(const Canvas &sourceCanvas, const Assets &assets, boo
             }
             continue;
         }
-        flush();
-        clip(draw.direct || draw.sheet == -2);
+        const bool spriteBatch = batchSprites && !reference && draw.sheet >= 0 && draw.paint.keyed &&
+                                 !draw.silhouette && !draw.smoothIntro;
+        if (!spriteBatch) {
+            flush();
+            clip(draw.direct || draw.sheet == -2);
+        }
+        std::array<float, 4> bounds{};
         float u0 = 0, v0 = 0, u1 = 1, v1 = 1;
         const Artwork artwork = draw.titleLogo          ? (assets.arse() ? AofTitle : StandardTitle)
                                 : draw.levelSelectArrow ? LevelArrow
@@ -556,14 +706,30 @@ void GlesRenderer::present(const Canvas &sourceCanvas, const Assets &assets, boo
                                               : assets.page(size_t(draw.sheet)).height;
             if (enhancedArtwork && draw.titleLogo)
                 draw.height = draw.width * th / tw;
-            glBindTexture(GL_TEXTURE_2D, enhancedArtwork    ? artworkTextures_[size_t(artwork)]
+            const unsigned texture = enhancedArtwork    ? artworkTextures_[size_t(artwork)]
                                          : draw.sheet == -2 ? referenceTexture_
-                                                            : textures_.at(size_t(draw.sheet)));
+                                                            : textures_.at(size_t(draw.sheet));
             // The 6x Got You! texture contains crisp pixel faces beside vector lettering.
             const bool pixelFaces = enhancedArtwork && artwork == GotYou;
             const int filter = linear && !draw.squareFragment && !pixelFaces ? GL_LINEAR : GL_NEAREST;
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, filter);
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, filter);
+            if (spriteBatch) {
+                if (!batch.empty() &&
+                    (batchTexture != texture || batchDirect != draw.direct ||
+                     batchFilter != filter || batchPaint.foreground != draw.paint.foreground ||
+                     batchPaint.background != draw.paint.background || batchOpacity != draw.opacity ||
+                     batch.size() >= 2048 * 48))
+                    flush();
+                batchTexture = texture;
+                batchFilter = filter;
+                batchPaint = draw.paint;
+                batchOpacity = draw.opacity;
+                batchDirect = draw.direct;
+            } else
+            {
+                glBindTexture(GL_TEXTURE_2D, texture);
+                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, filter);
+                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, filter);
+            }
             u0 = float(draw.source.x) / tw;
             v0 = float(draw.source.y) / th;
             u1 = float(draw.source.x + draw.source.width) / tw;
@@ -581,8 +747,15 @@ void GlesRenderer::present(const Canvas &sourceCanvas, const Assets &assets, boo
                 }
             }
             const int scale = enhancedArtwork || draw.sheet == -2 ? 1 : 3;
+#ifdef GRPP_ANDROID_RENDERER
+            bounds = {u0 + .5f / (tw * scale), v0 + .5f / (th * scale),
+                      u1 - .5f / (tw * scale), v1 - .5f / (th * scale)};
+            if (!spriteBatch)
+                glUniform4fv(uvBounds_, 1, bounds.data());
+#else
             glUniform4f(uvBounds_, u0 + .5f / (tw * scale), v0 + .5f / (th * scale),
                         u1 - .5f / (tw * scale), v1 - .5f / (th * scale));
+#endif
             if (enhancedArtwork && filter == GL_NEAREST) {
                 // Resolve exact texel-boundary ties consistently across separate tile quads.
                 constexpr float tieBias = .001f;
@@ -592,10 +765,6 @@ void GlesRenderer::present(const Canvas &sourceCanvas, const Assets &assets, boo
                 v1 += tieBias / th;
             }
         }
-        glUniform1i(mode_, draw.smoothIntro ? 4 : draw.sheet == -1 ? 2 : draw.paint.keyed ? 1 : 0);
-        setColor(foreground_, draw.sheet == -1 ? draw.color : draw.paint.foreground,
-                 draw.sheet == -1 || draw.paint.foreground != 0);
-        setColor(background_, draw.paint.background, draw.paint.background != 0);
         const float cx = draw.x + draw.subpixelX + draw.width * .5f,
                     cy = draw.y + draw.subpixelY + draw.height * .5f;
         const float c = std::cos(draw.angle), s = std::sin(draw.angle);
@@ -608,7 +777,18 @@ void GlesRenderer::present(const Canvas &sourceCanvas, const Assets &assets, boo
             vertices[i * 8 + 1] = cy + s * dx + c * dy;
             vertices[i * 8 + 2] = bool(corners[i][0]) != mirrorArrow ? u1 : u0;
             vertices[i * 8 + 3] = corners[i][1] ? v1 : v0;
+            if (spriteBatch)
+                std::copy(bounds.begin(), bounds.end(), vertices.begin() + i * 8 + 4);
         }
+        if (spriteBatch) {
+            // Keep painter order. The otherwise unused tint carries each sprite's safe UV limits.
+            batch.insert(batch.end(), vertices.begin(), vertices.end());
+            continue;
+        }
+        glUniform1i(mode_, draw.smoothIntro ? 4 : draw.sheet == -1 ? 2 : draw.paint.keyed ? 1 : 0);
+        setColor(foreground_, draw.sheet == -1 ? draw.color : draw.paint.foreground,
+                 draw.sheet == -1 || draw.paint.foreground != 0);
+        setColor(background_, draw.paint.background, draw.paint.background != 0);
         if (draw.silhouette && !reference) {
             auto glow = vertices;
             const float tw = float(assets.page(size_t(draw.sheet)).width),

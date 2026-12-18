@@ -82,8 +82,12 @@ void Game::beginAttempt() {
     canvas_.dimensions(player_.width(), player_.height());
     canvas_.clear();
     announcement_ = TileMap(player_.width(), player_.height());
+#ifdef GRPP_ANDROID_RENDERER
+    assets_.prepareStage(arse_);
+#else
     assets_.arse(arse_);
     assets_.load(assets_.root());
+#endif
     const auto &stage = (arse_ ? aof::stages : original::stages).at(stage_);
     for (size_t family = 0; family < stage.orientationSources.size(); ++family)
         assets_.makeOrientations(size_t(stage.orientationSources[family]), family);

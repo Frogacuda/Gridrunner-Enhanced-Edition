@@ -74,7 +74,7 @@ int main(int argc, char **argv) {
                     f.deferPresentation(deferred);
                     confirm(f);
                     if (aof)
-                        click(f, 1);
+                        click(f, 4);
                     click(f, 0);
                     check(f.view() == FrontendView::Level, "No level-select view");
                     for (unsigned stage = 0; stage < 50; ++stage) {
@@ -113,7 +113,7 @@ int main(int argc, char **argv) {
                     check(f.view() == FrontendView::Main, "Exit route did not return to main");
                     check(f.canvas().decorativeGrid().pattern == stageBackground(0),
                           "Title did not render its reset grid");
-                    click(f, 2);
+                    click(f, 1);
                     f.preparePresentation();
                     check(f.game().stage() == 17 &&
                               f.canvas().decorativeGrid().pattern == stageBackground(17),

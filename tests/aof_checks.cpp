@@ -206,7 +206,7 @@ int main(int argc, char **argv) {
         f->setNativeRate(true, 6);
         confirm(*f);
         check(f->menuBounds().size() == 6, "Edition toggle missing");
-        click(*f, 1);
+        click(*f, 4);
         click(*f, 0);
         click(*f, 3);
         check(f->view() == FrontendView::Playing && f->arseEdition() && f->game().lives() == 0 &&
@@ -223,7 +223,7 @@ int main(int argc, char **argv) {
         for (int n = 0; n < 5 && f->view() != FrontendView::Main; ++n)
             confirm(*f);
         check(f->arseEdition() && assets.arse(), "Edition lost on return");
-        click(*f, 1);
+        click(*f, 4);
         check(!assets.arse() && f->canvas().width() == 240,
               "Edition toggle did not restore Standard");
         auto native = std::make_unique<Game>(assets), source = std::make_unique<Game>(assets);

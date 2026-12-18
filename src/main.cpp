@@ -1,3 +1,6 @@
+#ifdef __ANDROID__
+#include "android_pacing.hpp"
+#endif
 #include "audio.hpp"
 #include "gles_renderer.hpp"
 #include "grpp/background.hpp"
@@ -193,7 +196,7 @@ struct Session {
                      (frontend->view() == FrontendView::Playing || frontend->watchingReplay())))) {
             const auto first = canvas.draws().size();
             TileMap button(canvas.width(), canvas.height());
-            button.text("PAUSE", canvas.width() / 8 - 6, 0, 66);
+            button.text("PAUSE", canvas.width() / 8 - 7, 1, 66);
             std::vector<uint32_t> palette(129, cycleColor(original::cycles[0], colorPhase));
             button.draw(canvas, palette);
             canvas.anchorSince(first, HudAnchor::TopRight);
@@ -205,7 +208,7 @@ float axis(SDL_Gamepad *pad, SDL_GamepadAxis axis) {
 }
 int run(const Options &opt) {
     if (opt.help) {
-        std::puts("Gridrunner++ Enhanced 1.2.0\n"
+        std::puts("Gridrunner++ Enhanced 1.3.0\n"
                   "--assets PATH       Asset directory\n"
                   "--save-dir PATH     Save/settings directory\n"
                   "--windowed          Recover in a window\n"
@@ -228,7 +231,7 @@ int run(const Options &opt) {
 #endif
     // Finger input is handled directly; do not also synthesize mouse clicks.
     SDL_SetHint(SDL_HINT_TOUCH_MOUSE_EVENTS, "0");
-    SDL_SetAppMetadata("Gridrunner++ Enhanced", "1.2.0", "org.llamasoft.grpp.enhanced");
+    SDL_SetAppMetadata("Gridrunner++ Enhanced", "1.3.0", "org.llamasoft.grpp.enhanced");
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD | (opt.audio ? SDL_INIT_AUDIO : 0)))
         throw std::runtime_error(SDL_GetError());
     AppLifecycle lifecycle;
@@ -381,6 +384,9 @@ int run(const Options &opt) {
     constexpr int steps = 6;
     FixedCadence cadence(SDL_GetTicksNS(), FixedCadence::Period / steps, 4 * steps);
     FixedCadence pauseCadence(SDL_GetTicksNS());
+#ifdef __ANDROID__
+    AndroidPacing pacing;
+#endif
     PresentationClock presentation(SDL_GetTicksNS());
     Uint64 nextRefreshCheck = 0;
     unsigned menuPhase = 0;
@@ -596,16 +602,16 @@ int run(const Options &opt) {
             s.hasTouch && touchEnabled() && onScreen && s.settings.expanded && s.playing() &&
             !s.paused &&
             point[0] >= (orientationSwapsAxes(s.renderOrientation()) ? ph : pw) -
-                            48.f * viewport.width / s.fieldWidth() &&
-            point[1] >= 0 && point[1] < 16.f * viewport.height / s.fieldHeight();
+                            64.f * viewport.width / s.fieldWidth() &&
+            point[1] >= 0 && point[1] < 32.f * viewport.height / s.fieldHeight();
         if (pauseCorner) {
-            lx = float(s.fieldWidth() - 24);
-            ly = 8;
+            lx = float(s.fieldWidth() - 32);
+            ly = 12;
         }
         s.pointerPause = s.hasTouch && touchEnabled() && s.playing() && !s.paused &&
                          (s.settings.expanded ? pauseCorner
-                                              : (inside && lx >= s.fieldWidth() - 48 &&
-                                                 lx < s.fieldWidth() && ly >= 0 && ly < 16));
+                                              : (inside && lx >= s.fieldWidth() - 64 &&
+                                                 lx < s.fieldWidth() && ly >= 0 && ly < 32));
         if (inside || pauseCorner || (s.playing() && !s.paused)) {
             lastPointerNX = pixelX / pw;
             lastPointerNY = pixelY / ph;
@@ -721,6 +727,9 @@ int run(const Options &opt) {
                 surfaceOrientationDirty = true;
                 break;
             case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:
+#ifdef __ANDROID__
+                pacing.reset();
+#endif
                 surfaceOrientationDirty = true;
                 if (s.touching) {
                     s.touching = false;
@@ -732,6 +741,9 @@ int run(const Options &opt) {
                 }
                 break;
             case SDL_EVENT_WINDOW_DISPLAY_CHANGED:
+#ifdef __ANDROID__
+                pacing.reset();
+#endif
                 surfaceOrientationDirty = true;
                 nextRefreshCheck = 0;
                 break;
@@ -756,6 +768,9 @@ int run(const Options &opt) {
                 break;
             case SDL_EVENT_WINDOW_FOCUS_LOST:
             case SDL_EVENT_WILL_ENTER_BACKGROUND:
+#ifdef __ANDROID__
+                pacing.reset();
+#endif
                 freezeDecoration();
                 s.originStick.cancel();
                 focused = false;
@@ -772,6 +787,9 @@ int run(const Options &opt) {
                 break;
             case SDL_EVENT_WINDOW_FOCUS_GAINED:
             case SDL_EVENT_DID_ENTER_FOREGROUND:
+#ifdef __ANDROID__
+                pacing.reset();
+#endif
                 surfaceOrientationDirty = true;
                 focused = true;
                 if (DisplaySelectionAvailable)
@@ -961,9 +979,11 @@ int run(const Options &opt) {
                     pointerActive = false;
                     switch (event.key.key) {
                     case SDLK_P:
+                        togglePause();
+                        break;
                     case SDLK_ESCAPE:
                     case SDLK_AC_BACK:
-                        togglePause();
+                        menuInput.back = true;
                         break;
                     case SDLK_RETURN:
                     case SDLK_SPACE:
@@ -1069,6 +1089,9 @@ int run(const Options &opt) {
                     case SDL_GAMEPAD_BUTTON_START:
                         togglePause();
                         break;
+                    case SDL_GAMEPAD_BUTTON_EAST:
+                        menuInput.back = s.pauseMenu.inSubmenu();
+                        break;
                     case SDL_GAMEPAD_BUTTON_SOUTH:
                         menuInput.confirm = true;
                         break;
@@ -1171,6 +1194,11 @@ int run(const Options &opt) {
                     denominator = 1000;
                 }
             }
+#ifdef __ANDROID__
+            s.pauseMenu.frameCaps = FrameCaps(pacing.rate(numerator, denominator, s.settings.cap));
+            presentation.rate(now, numerator, denominator);
+#else
+            s.pauseMenu.frameCaps = FrameCaps(double(numerator) / denominator);
             if (double(numerator) / denominator > s.settings.cap) {
                 numerator = uint32_t(s.settings.cap);
                 denominator = 1;
@@ -1179,6 +1207,7 @@ int run(const Options &opt) {
                 SDL_Log("Presentation target: %u/%u Hz (%s); simulation clock unchanged",
                         presentation.numerator(), presentation.denominator(),
                         "display adaptive, capped");
+#endif
             s.presentNumerator = presentation.numerator();
             s.presentDenominator = presentation.denominator();
             nextRefreshCheck = now + 1'000'000'000;
@@ -1210,21 +1239,17 @@ int run(const Options &opt) {
             menuInput.pointerActive = pointerActive;
             int action = s.pauseMenu.input(menuInput), direction = s.pauseMenu.direction();
             menuInput = {};
-            if (action == 0)
+            if (action == PauseMenu::Resume)
                 togglePause();
-            else if (action == 1) {
+            else if (action == PauseMenu::GraphicsMode) {
                 s.settings.original = !s.settings.original;
                 s.reference = s.settings.original;
-            } else if (action == 2) {
-                const int caps[] = {30, 60, 120, 200};
-                int at = 0;
-                while (at < 3 && caps[at] != s.settings.cap)
-                    ++at;
-                s.settings.cap = caps[(at + direction + 4) % 4];
+            } else if (action == PauseMenu::FrameCap) {
+                s.settings.cap = s.pauseMenu.frameCaps.next(s.settings.cap, direction);
                 nextRefreshCheck = 0;
-            } else if (action == 3)
+            } else if (action == PauseMenu::Display)
                 applyDisplay(DisplayMode((int(s.settings.display) + direction + 3) % 3));
-            else if (action == 4) {
+            else if (action == PauseMenu::Orientation) {
                 const int previous = s.settings.orientation,
                           count = PlayerOptions::orientationCount();
                 s.settings.orientation = (previous + direction + count) % count;
@@ -1233,7 +1258,7 @@ int run(const Options &opt) {
                 s.touching = false;
                 s.originStick.cancel();
                 s.relativeTouch.cancel();
-            } else if (action == 5) {
+            } else if (action == PauseMenu::Touch) {
                 const int count = s.settings.touchControlCount(secondaryInputAvailable());
                 s.settings.control = 1 + (s.settings.control - 1 + direction + count) % count;
                 s.originStick.cancel();
@@ -1242,17 +1267,20 @@ int run(const Options &opt) {
                 s.touchActions.reset();
                 s.bombHeld = false;
                 pointerHeld = false;
-            } else if (action == 6) {
+            } else if (action == PauseMenu::Exit) {
                 togglePause();
                 if (s.mode == SessionMode::Frontend)
                     menuInput.back = true;
                 else
                     selectSession(SessionMode::Frontend);
-            } else if (action == 7)
+            } else if (action == PauseMenu::View)
                 s.settings.expanded = !s.settings.expanded;
-            else if (action == 8)
+            else if (action == PauseMenu::Sensitivity)
                 s.settings.sensitivity = std::clamp(s.settings.sensitivity + direction, 5, 30);
-            if (action > 0 && !s.settings.save(optionsFile))
+            else if (action >= PauseMenu::Graphics)
+                s.pauseMenu.navigate(action);
+            if (action > PauseMenu::Resume && action < PauseMenu::Graphics &&
+                !s.settings.save(optionsFile))
                 s.pauseMenu.message = "Options save failed";
             s.pauseMenu.rebuild(s.settings, s.hasTouch, DisplaySelectionAvailable);
         }
@@ -1451,6 +1479,10 @@ int run(const Options &opt) {
         if (opt.cursorTest)
             desktopMouse = {40, 60};
 #endif
+#ifdef __ANDROID__
+        if (focused)
+            pacing.begin();
+#endif
         s.draw();
         const auto capture =
             (opt.frames && rendered == opt.frames - 1) ? opt.capture : std::filesystem::path{};
@@ -1460,6 +1492,10 @@ int run(const Options &opt) {
         renderer.present(s.canvas, s.assets, s.reference, true, s.aspect, capture, decorativeOffset,
                          s.renderOrientation(), s.settings.expanded, s.playing(),
                          softwareCursor ? &desktopMouse : nullptr);
+#ifdef __ANDROID__
+        if (focused)
+            pacing.end(presentation);
+#endif
         if (displayChangePending &&
             (opt.hidden ||
              ((SDL_GetWindowFlags(window) & SDL_WINDOW_INPUT_FOCUS) &&

@@ -33,6 +33,16 @@ int main(int argc, char **argv) {
             std::filesystem::path(argv[2]) /
             std::to_string(std::chrono::steady_clock::now().time_since_epoch().count());
         std::filesystem::create_directories(root);
+        TileMap sample(240, 320);
+        sample.centerMenuRows();
+        sample.centeredText("A,.", 1, 0xff00);
+        Canvas normal;
+        sample.draw(normal, {});
+        check(normal.draws().size() == 3 && normal.draws().front().x == 108 &&
+                  normal.draws().back().x == 124, "Odd-length menu text shifted");
+        check(normal.draws()[1].source.x == (',' % 32) * 8 &&
+                  normal.draws()[2].source.x == ('.' % 32) * 8,
+              "Punctuation must use the original font tiles");
         for (bool aof : {false, true}) {
             Assets assets;
             assets.load(argv[1]);
@@ -42,9 +52,38 @@ int main(int argc, char **argv) {
             check(f->scores().selectedPlayer == 0, "Fresh profile is not Musk Ox");
             confirm(*f);
             check(f->menuBounds().size() == 6, "Main menu misses Restart Best");
+            auto checkCentered = [&]() {
+                for (const auto &r : f->menuBounds())
+                    check(r[0] + r[2] == 240, "Menu selection is off center");
+            };
+            checkCentered();
+            click(*f, 2);
+            checkCentered();
+            check(f->view() == FrontendView::About && f->menuBounds().size() == 6,
+                  "Enhanced article missing");
+            click(*f, 4);
+            checkCentered();
+            check(f->view() == FrontendView::Reader && f->menuBounds().size() == 1,
+                  "Single-page article needs only Exit");
+            direction(*f, 1);
+            click(*f, 0);
+            check(f->view() == FrontendView::About, "Single-page Exit tap failed");
+            click(*f, 0);
+            check(f->menuBounds().size() == 3, "Multi-page article lost navigation");
+            direction(*f, 1);
+            direction(*f, -1);
+            direction(*f, 0, -1);
+            confirm(*f);
+            check(f->view() == FrontendView::About, "Reader Exit confirmation failed");
+            click(*f, 4);
+            FrontendInput back;
+            back.back = true;
+            f->step(back);
+            check(f->view() == FrontendView::About, "Reader back failed");
+            click(*f, 5);
             if (aof)
-                click(*f, 1);
-            check(f->arseEdition() == aof, "Second title action does not switch edition");
+                click(*f, 4);
+            check(f->arseEdition() == aof, "Edition row does not switch edition");
             click(*f, 0);
             check(f->view() == FrontendView::Level,
                   "First title action does not open level selection");
@@ -81,7 +120,7 @@ int main(int argc, char **argv) {
         f->editionMenu(true);
         check(f->scores().selectedPlayer == 3, "Existing selected player was overwritten");
         confirm(*f);
-        click(*f, 2);
+        click(*f, 1);
         check(f->view() == FrontendView::Playing && !f->game().endurance() &&
                   f->game().stage() == 3 && f->game().lives() == 7 &&
                   f->game().combatState().score == 43210 && f->game().combatState().difficulty == 2,
